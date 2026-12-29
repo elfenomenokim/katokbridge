@@ -2,6 +2,7 @@ use crate::{Message, digest, normal, ocr, save, state_file};
 use anyhow::{Context, Result, bail, ensure};
 use quick_xml::{Reader, events::Event};
 use std::{
+    cell::Cell,
     collections::BTreeMap,
     io::Read,
     path::Path,
@@ -76,7 +77,15 @@ fn adb_bytes(args: &[&str]) -> Result<Vec<u8>> {
 pub fn installed() -> bool {
     adb(&["version"]).is_ok()
 }
-pub struct Device(String);
+fn recover_null_root(raw: &str, recovered: bool, dispatched: bool) -> bool {
+    raw.contains("null root node") && !recovered && !dispatched
+}
+pub struct Device {
+    serial: String,
+    recovered: Cell<bool>,
+    picker_open: Cell<bool>,
+    dispatched: Cell<bool>,
+}
 impl Device {
     pub fn open(serial: Option<&str>) -> Result<Self> {
         let env = std::env::var("ANDROID_SERIAL").ok();
@@ -97,10 +106,10 @@ impl Device {
             devices.next().is_none(),
             "multiple adb devices; pass --serial"
         );
-        Ok(Self(id.into()))
+        Ok(Self { serial: id.into(), recovered: Cell::new(false), picker_open: Cell::new(false), dispatched: Cell::new(false) })
     }
     pub fn serial(&self) -> &str {
-        &self.0
+        &self.serial
     }
     fn exec(&self, args: &[&str]) -> Result<String> {
         let mut full = vec!["-s", self.serial(), "exec-out"];
@@ -228,11 +237,34 @@ impl Device {
             std::thread::sleep(Duration::from_millis(250));
         }
     }
-    fn nodes(&self) -> Result<Vec<Node>> {
+    pub(crate) fn nodes(&self) -> Result<Vec<Node>> {
         self.parse_nodes(true)
     }
+    pub(crate) fn attachment_room(&self, chat: &str) -> Result<Vec<Node>> {
+        self.prepare()?;
+        let nodes = self.nodes()?;
+        ensure!(!nodes.iter().any(|n| n.id == "media_view_layout"), "close the open Android media viewer before saving from a room");
+        if nodes.iter().any(|n| n.id == "chat_log_recycler_list") {
+            if nodes.iter().any(|n| n.id == "toolbar_default_title_text" && normal(&n.text) == chat) {
+                return Ok(nodes);
+            }
+            self.shell("input keyevent 4")?;
+        }
+        self.open_by_title(chat)?;
+        self.nodes()
+    }
     fn parse_nodes(&self, app_only: bool) -> Result<Vec<Node>> {
-        let raw = self.exec(&["uiautomator", "dump", "/proc/self/fd/1"])?;
+        let mut raw = self.exec(&["uiautomator", "dump", "/proc/self/fd/1"])?;
+        if recover_null_root(&raw, self.recovered.get(), self.dispatched.get()) {
+            self.recovered.set(true);
+            self.shell("input keyevent 3")?;
+            self.shell("am force-stop com.kakao.talk")?;
+            self.shell("monkey -p com.kakao.talk -c android.intent.category.LAUNCHER 1")?;
+            std::thread::sleep(Duration::from_secs(6));
+            // The picker selection was discarded by the restart: do not use stale coordinates.
+            ensure!(!self.picker_open.get(), "Android UI restarted before send; nothing was sent, retry from the beginning");
+            raw = self.exec(&["uiautomator", "dump", "/proc/self/fd/1"])?;
+        }
         parse_xml(&raw, app_only)
     }
     pub fn chats(&self) -> Result<Vec<String>> {
@@ -462,13 +494,13 @@ impl Device {
             .unwrap_or_default()
     }
     /// Wait for the screen to settle instead of sleeping a fixed 2 s.
-    fn tap(&self, x: i32, y: i32) -> Result<()> {
+    pub(crate) fn tap(&self, x: i32, y: i32) -> Result<()> {
         let xs = x.to_string();
         let ys = y.to_string();
         adb(&["-s", self.serial(), "shell", "input", "tap", &xs, &ys])?;
         Ok(())
     }
-    fn shell(&self, command: &str) -> Result<String> {
+    pub(crate) fn shell(&self, command: &str) -> Result<String> {
         adb(&["-s", self.serial(), "shell", command])
     }
     /// Open one room from the list; a tablet split view needs the row's avatar area.
@@ -499,6 +531,8 @@ impl Device {
         let start = Instant::now();
         let mut timing = BTreeMap::new();
         self.prepare()?;
+        self.nodes()?;
+        self.picker_open.set(true);
         let picker = self.open_picker(text)?;
         timing.insert("picker", start.elapsed().as_millis());
         let (w, h) = self.size();
@@ -526,6 +560,7 @@ impl Device {
             },
             |n| (mid_x(n), mid_y(n)),
         );
+        self.dispatched.set(true);
         self.tap(sx, sy)?;
         std::thread::sleep(Duration::from_millis(1200));
         timing.insert("send", start.elapsed().as_millis());
@@ -1168,10 +1203,10 @@ fn mid_y(n: &Node) -> i32 {
 }
 
 #[derive(Default)]
-struct Node {
-    text: String,
-    id: String,
-    rect: [i32; 4],
+pub(crate) struct Node {
+    pub(crate) text: String,
+    pub(crate) id: String,
+    pub(crate) rect: [i32; 4],
     edit: bool,
     selected: bool,
     /// The text came from content-desc (a container or icon summary), not a label.
@@ -1206,6 +1241,15 @@ mod tests {
     const PHONE_MORE: &str = r#"<hierarchy>
         <node package="com.kakao.talk" content-desc="전체 설정" bounds="[740,100][842,183]" />
     </hierarchy>"#;
+
+    #[test]
+    fn null_root_recovers_only_once_and_never_after_dispatch() {
+        let raw = "ERROR: null root node returned by UiTestAutomationBridge.";
+        assert!(recover_null_root(raw, false, false));
+        assert!(!recover_null_root(raw, true, false));
+        assert!(!recover_null_root(raw, false, true));
+        assert!(!recover_null_root("different failure", false, false));
+    }
 
     #[test]
     fn tablet_chat_tab_and_folder_chip_come_from_the_dump() {

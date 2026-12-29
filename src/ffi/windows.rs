@@ -1168,11 +1168,14 @@ impl RoomCopy {
 
     /// Go to the top of the loaded messages, where KakaoTalk loads older ones, or to the end.
     pub fn scroll(&mut self, up: bool) {
-        self.scrolled |= up;
+        self.wheel(if up { 200 } else { -200 });
+    }
+
+    fn wheel(&mut self, notches: i16) {
+        self.scrolled |= notches > 0;
         let _dpi = Dpi::aware();
         let [x, y, width, height] = rect(self.list).unwrap_or([0; 4]);
         let packed = ((x + width / 2) & 0xffff) as isize | (((y + height / 2) & 0xffff) as isize) << 16;
-        let notches: i16 = if up { 200 } else { -200 };
         let delta = (notches * WHEEL_DELTA as i16) as u16;
         self.send(WM_MOUSEWHEEL, usize::from(delta) << 16, packed);
     }
@@ -3482,6 +3485,412 @@ impl Drop for Picker {
         }
     }
 }
+/// The message list is one owner-drawn pane, not a UIA element per bubble.
+/// The copy selection is also a map: compare the same list with and without
+/// its highlight. Post only to that list and the menu it opened.
+pub struct SaveRoom {
+    room: RoomCopy,
+    _focus: Focus,
+    bounds: [i32; 4],
+}
+
+// PrintWindow draws in the application's pixels (96 on a virtualized desktop).
+fn painted_rect(h: HWND) -> Result<[i32; 4]> {
+    let _dpi = if unsafe { GetDpiForWindow(h) } == 96 {
+        Dpi(unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_UNAWARE) })
+    } else {
+        Dpi::aware()
+    };
+    rect(h)
+}
+
+fn post_at(h: HWND, x: u32, y: u32, right: bool) -> Result<()> {
+    let _dpi = Dpi::aware();
+    let [_, _, w, hgt] = painted_rect(h)?;
+    let [_, _, pw, ph] = rect(h)?;
+    let scale = |v: u32, from: i32, to: i32| -> Result<u16> {
+        ensure!(
+            v > 0 && i64::from(v) < i64::from(from) && to > 0,
+            "attachment control is outside its window"
+        );
+        Ok(u16::try_from(i64::from(v) * i64::from(to) / i64::from(from))?)
+    };
+    let pt = LPARAM(isize::try_from(u32::from(scale(x, w, pw)?) | (u32::from(scale(y, hgt, ph)?) << 16))?);
+    let (down, up, button) =
+        if right { (WM_RBUTTONDOWN, WM_RBUTTONUP, 2) } else { (WM_LBUTTONDOWN, WM_LBUTTONUP, 1) };
+    for (msg, buttons) in [(WM_MOUSEMOVE, 0), (down, button), (up, 0)] {
+        unsafe { PostMessageW(Some(h), msg, WPARAM(buttons), pt)? };
+    }
+    Ok(())
+}
+
+impl SaveRoom {
+    pub fn new(w: &Window) -> Result<Self> {
+        let room = RoomCopy::new(w)
+            .map_err(|_| anyhow::anyhow!("KakaoTalk has no recognizable message list for this room"))?;
+        let focus = focus_main(w, 0)?;
+        let root = check_send_focus(w)?;
+        ensure!(owned_by(root).is_empty(), "close the open KakaoTalk dialog before saving");
+        let bounds = painted_rect(room.list)?;
+        let mut this = Self { room, _focus: focus, bounds };
+        this.room.scroll(false);
+        std::thread::sleep(Duration::from_millis(200));
+        Ok(this)
+    }
+
+    fn check(&self) -> Result<HWND> {
+        let root = check_send_focus(&self.room.window)?;
+        ensure!(
+            unsafe { IsChild(root, self.room.list) }.as_bool()
+                && painted_rect(self.room.list)? == self.bounds,
+            "KakaoTalk's message list moved or changed"
+        );
+        Ok(root)
+    }
+
+    pub fn frame(&self) -> Result<RgbImage> {
+        self.crop(&capture(&self.room.window)?)
+    }
+
+    fn crop(&self, frame: &RgbImage) -> Result<RgbImage> {
+        let root = self.check()?;
+        let [x, y, w, h] = self.bounds;
+        let [left, top, ..] = painted_rect(root)?;
+        let (x, y, w, h) =
+            (u32::try_from(x - left)?, u32::try_from(y - top)?, u32::try_from(w)?, u32::try_from(h)?);
+        ensure!(
+            x + w <= frame.width() && y + h <= frame.height(),
+            "KakaoTalk's message list is not fully visible"
+        );
+        Ok(image::imageops::crop_imm(frame, x, y, w, h).to_image())
+    }
+
+    pub fn page(&self) -> Result<(String, RgbImage, RgbImage)> {
+        self.check()?;
+        // After another shortcut KakaoTalk accepts a copy from a fresh thread.
+        let w = &self.room.window;
+        let (text, marked) = std::thread::scope(|scope| {
+            scope
+                .spawn(|| -> Result<_> {
+                    let mut copy = RoomCopy::new(w).map_err(anyhow::Error::msg)?;
+                    let text = copy.text()?.map_err(anyhow::Error::msg)?;
+                    std::thread::sleep(Duration::from_millis(65));
+                    Ok((text, capture(w)?))
+                })
+                .join()
+        })
+        .map_err(|_| anyhow::anyhow!("cannot copy this conversation"))??;
+        std::thread::sleep(Duration::from_millis(60));
+        Ok((text, self.crop(&marked)?, self.frame()?))
+    }
+
+    pub fn older(&mut self) -> Result<()> {
+        self.check()?;
+        self.room.wheel(1);
+        std::thread::sleep(Duration::from_millis(175));
+        Ok(())
+    }
+
+    pub fn menu(&self, x: u32, y: u32) -> Result<AttachmentMenu<'_>> {
+        let root = self.check()?;
+        ensure!(owned_by(root).is_empty(), "an unexpected dialog covers the conversation");
+        post_at(self.room.list, x, y, true)?;
+        let handle = wait_until(Duration::from_secs(2), || {
+            owned_by(root).into_iter().find(|(_, class)| class == "EVA_Menu")
+        })
+        .context("KakaoTalk did not show the attachment menu")?
+        .0;
+        let menu = AttachmentMenu { room: self, handle };
+        std::thread::sleep(Duration::from_millis(100));
+        Ok(menu)
+    }
+}
+
+pub struct AttachmentMenu<'a> {
+    room: &'a SaveRoom,
+    handle: HWND,
+}
+impl Drop for AttachmentMenu<'_> {
+    fn drop(&mut self) {
+        if owned_by(hwnd(self.room.room.window.id)).iter().any(|(h, c)| *h == self.handle && c == "EVA_Menu")
+        {
+            let _ =
+                unsafe { PostMessageW(Some(self.handle), WM_KEYDOWN, WPARAM(VK_ESCAPE.0.into()), LPARAM(0)) };
+        }
+    }
+}
+
+impl AttachmentMenu<'_> {
+    fn check(&self) -> Result<HWND> {
+        let root = self.room.check()?;
+        let windows = owned_by(root);
+        ensure!(
+            matches!(windows.as_slice(), [(h,c)] if *h == self.handle && c == "EVA_Menu")
+                && is_kakao_window(self.handle),
+            "the attachment menu changed"
+        );
+        Ok(root)
+    }
+
+    pub fn image(&self) -> Result<RgbImage> {
+        self.check()?;
+        let h = self.handle;
+        let bounds = painted_rect(h)?;
+        let frame = capture(&Window {
+            id: h.0 as usize,
+            pid: self.room.room.window.pid,
+            title: window_title(h),
+            rect: bounds,
+            front: false,
+        })?;
+        Ok(image::imageops::crop_imm(
+            &frame,
+            0,
+            0,
+            u32::try_from(bounds[2])?.min(frame.width()),
+            u32::try_from(bounds[3])?.min(frame.height()),
+        )
+        .to_image())
+    }
+
+    /// Open Folder selects no file on Windows 11. Read only the address of
+    /// the newly opened folder and never navigate or close an existing tab.
+    pub fn folder(self, x: u32, y: u32) -> Result<PathBuf> {
+        use windows::Win32::UI::{Accessibility::*, Shell::SHCoCreateInstance};
+        Winrt::ensure()?;
+        let ui: IUIAutomation = unsafe { SHCoCreateInstance(None, Some(&CUIAutomation), None)? };
+        let root = self.check()?;
+        let mut before = Vec::new();
+        while let Ok(h) = unsafe { FindWindowExW(None, before.last().copied(), w!("CabinetWClass"), None) } {
+            before.push(h);
+        }
+        post_at(self.handle, x, y, false)?;
+        let (h, pid) = wait_until(Duration::from_secs(4), || {
+            let h = foreground_root()?;
+            let mut pid = 0;
+            let mut class = [0u16; 64];
+            let n = usize::try_from(unsafe { GetClassNameW(h, &mut class) }).ok()?;
+            if before.contains(&h) || String::from_utf16_lossy(&class[..n]) != "CabinetWClass" {
+                return None;
+            }
+            unsafe {
+                GetWindowThreadProcessId(h, Some(&mut pid));
+            }
+            image_path(pid)?.file_name()?.eq_ignore_ascii_case("explorer.exe").then_some((h, pid))
+        })
+        .context("KakaoTalk did not open a new download folder")?;
+        let result = (|| -> Result<_> {
+            let any = unsafe { ui.CreateTrueCondition()? };
+            let address = wait_until(Duration::from_secs(4), || {
+                if !unlocked() || foreground_root() != Some(h) {
+                    return None;
+                }
+                let folder = unsafe { ui.ElementFromHandle(h) }.ok()?;
+                let controls = unsafe { folder.FindAll(TreeScope_Descendants, &any) }.ok()?;
+                (0..unsafe { controls.Length() }.ok()?).find_map(|i| {
+                    let e = unsafe { controls.GetElement(i) }.ok()?;
+                    if unsafe { e.CurrentClassName() }.ok()? != "TextBox"
+                        || !matches!(
+                            unsafe { e.CurrentName() }.ok()?.to_string().as_str(),
+                            "주소 표시줄" | "Address bar"
+                        )
+                        || unsafe { e.CurrentProcessId() }.ok()? != i32::try_from(pid).ok()?
+                    {
+                        return None;
+                    }
+                    Some(e)
+                })
+            })
+            .context("the new download folder has no address bar")?;
+            ensure!(
+                unlocked() && no_modifiers() && foreground_root() == Some(h),
+                "the new folder lost focus"
+            );
+            unsafe {
+                address.SetFocus()?;
+            }
+            wait_until(Duration::from_secs(3), || {
+                if foreground_root() != Some(h) {
+                    return None;
+                }
+                let value: IUIAutomationValuePattern =
+                    unsafe { address.GetCurrentPatternAs(UIA_ValuePatternId) }.ok()?;
+                let dir = PathBuf::from(unsafe { value.CurrentValue() }.ok()?.to_string());
+                (dir.is_absolute() && dir.is_dir()).then_some(dir)
+            })
+            .context("the download folder has no readable address")
+        })();
+        if foreground_root() == Some(h) {
+            unsafe {
+                PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0))?;
+            }
+            wait_until(Duration::from_secs(2), || (!unsafe { IsWindow(Some(h)) }.as_bool()).then_some(()));
+            take_foreground(root)?;
+        }
+        result
+    }
+
+    pub fn save(self, x: u32, y: u32) -> Result<SavePicker> {
+        let root = self.check()?;
+        post_at(self.handle, x, y, false)?;
+        SavePicker::wait(root, None)
+    }
+}
+
+struct Viewer(Window);
+impl Drop for Viewer {
+    fn drop(&mut self) {
+        let _ = close_window(&self.0);
+    }
+}
+
+impl SaveRoom {
+    /// On a previously saved photo the context menu replaces Save with
+    /// Open Folder. Only the photo viewer still offers an exact Save As.
+    pub fn photo(&self, x: u32, y: u32, sender: &str) -> Result<SavePicker> {
+        let _dpi = Dpi::aware();
+        let root = self.check()?;
+        wait_until(Duration::from_secs(1), || owned_by(root).is_empty().then_some(()))
+            .context("the attachment menu remained open")?;
+        let before = windows()?;
+        let [left, top, width, height] = rect(self.room.list)?;
+        let [_, _, w, h] = self.bounds;
+        let offset = |value: u32, physical: i32, logical: i32| {
+            i32::try_from(i64::from(value) * i64::from(physical) / i64::from(logical))
+        };
+        let point = POINT { x: left + offset(x, width, w)?, y: top + offset(y, height, h)? };
+        self.check()?;
+        post_click(self.room.list, point, 2)?;
+        let viewer = wait_until(Duration::from_secs(5), || {
+            windows()
+                .ok()?
+                .into_iter()
+                .find(|win| {
+                    win.pid == self.room.window.pid
+                        && win.front
+                        && !before.iter().any(|old| old.id == win.id)
+                        && win.title.strip_prefix(sender).and_then(|s| s.strip_prefix(' ')).is_some_and(
+                            |date| {
+                                date.len() == 10
+                                    && date.bytes().enumerate().all(|(i, b)| {
+                                        if i == 4 || i == 7 { b == b'-' } else { b.is_ascii_digit() }
+                                    })
+                            },
+                        )
+                })
+                .map(Viewer)
+        })
+        .context("KakaoTalk did not open a photo viewer for this sender")?;
+        std::thread::sleep(Duration::from_millis(700));
+        let h = check_send_focus(&viewer.0)?;
+        let mut class = [0u16; 64];
+        let n = usize::try_from(unsafe { GetClassNameW(h, &mut class) })?;
+        ensure!(
+            String::from_utf16_lossy(&class[..n]) == "EVA_Window_Dblclk"
+                && composer_control(h).is_none()
+                && owned_by(h).is_empty(),
+            "the photo viewer class or controls are not recognizable"
+        );
+        let s = VIRTUAL_KEY(b'S'.into());
+        inject(&[key(VK_CONTROL, false), key(s, false), key(s, true), key(VK_CONTROL, true)])?;
+        SavePicker::wait(h, Some(viewer))
+    }
+}
+
+impl SavePicker {
+    fn wait(root: HWND, viewer: Option<Viewer>) -> Result<Self> {
+        let h = wait_until(Duration::from_secs(4), || {
+            owned_by(root).into_iter().find(|(_, class)| class == "#32770")
+        })
+        .context("KakaoTalk did not show a Save As dialog")?
+        .0;
+        ensure!(
+            is_kakao_window(h) && matches!(window_title(h).as_str(), "다른 이름으로 저장" | "Save As"),
+            "the new dialog is not Save As; nothing confirmed"
+        );
+        let picker = Picker(h);
+        let field = wait_until(Duration::from_secs(2), || {
+            let button = unsafe { GetDlgItem(Some(h), IDOK.0) }.ok()?;
+            matches!(control_text(button).ok()?.as_str(), "저장(&S)" | "저장" | "&Save" | "Save")
+                .then_some(())?;
+            let fields = children_named(h, "Edit");
+            let field = picker
+                .name_field()
+                .or_else(|| fields.into_iter().find(|e| unsafe { GetDlgCtrlID(*e) } == 1001))?;
+            (!control_text(field).ok()?.is_empty()).then_some(field)
+        })
+        .context("the Save As dialog has no file name or Save button")?;
+        let name = control_text(field)?;
+        Ok(SavePicker { picker, root, field, name, _viewer: viewer })
+    }
+}
+
+fn children_named(root: HWND, class: &str) -> Vec<HWND> {
+    unsafe extern "system" fn visit(h: HWND, data: LPARAM) -> BOOL {
+        // EnumChildWindows is synchronous; the tuple lives for the whole walk.
+        let (class, children) = unsafe { &mut *(data.0 as *mut (&str, Vec<HWND>)) };
+        let mut name = [0u16; 128];
+        let n = usize::try_from(unsafe { GetClassNameW(h, &mut name) }).unwrap_or(0);
+        if unsafe { IsWindowVisible(h) }.as_bool() && String::from_utf16_lossy(&name[..n]) == *class {
+            children.push(h);
+        }
+        BOOL(1)
+    }
+    let mut state = (class, Vec::<HWND>::new());
+    unsafe {
+        let _ = EnumChildWindows(Some(root), Some(visit), LPARAM(&mut state as *mut _ as isize));
+    }
+    state.1
+}
+
+pub struct SavePicker {
+    picker: Picker,
+    _viewer: Option<Viewer>,
+    root: HWND,
+    field: HWND,
+    pub name: String,
+}
+impl SavePicker {
+    pub fn folder(&self) -> Result<PathBuf> {
+        children_named(self.picker.0, "ToolbarWindow32")
+            .into_iter()
+            .find_map(|h| {
+                let text = control_text(h).ok()?;
+                let path =
+                    PathBuf::from(text.strip_prefix("주소: ").or_else(|| text.strip_prefix("Address: "))?);
+                (path.is_absolute() && path.is_dir()).then_some(path)
+            })
+            .context("KakaoTalk's Save As dialog does not show an absolute folder")
+    }
+
+    pub fn accept(self, path: &Path) -> Result<()> {
+        let h = self.picker.0;
+        let text = path.to_str().context("the save path is not Unicode")?;
+        let valid = || {
+            unlocked()
+                && no_modifiers()
+                && foreground_root() == Some(h)
+                && matches!(window_title(h).as_str(), "다른 이름으로 저장" | "Save As")
+                && self.picker.open()
+                && unsafe { GetWindow(h, GW_OWNER) }.is_ok_and(|owner| owner == self.root)
+                && unsafe { IsChild(h, self.field) }.as_bool()
+                && owned_by(h).is_empty()
+        };
+        ensure!(valid() && control_text(self.field)? == self.name, "the Save As dialog changed");
+        set_control_text(self.field, text)?;
+        ensure!(
+            valid()
+                && control_text(self.field)? == text
+                && path.symlink_metadata().is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound),
+            "cannot verify an unused save path; nothing confirmed"
+        );
+        self.picker.press(IDOK.0)?;
+        wait_until(Duration::from_secs(5), || (!self.picker.open() || !owned_by(h).is_empty()).then_some(()));
+        ensure!(!self.picker.open(), "Save As did not finish; no replacement was confirmed");
+        Ok(())
+    }
+}
+
 /// Give KakaoTalk the files through its own Ctrl+T and stop at its "파일 전송" dialog.
 ///
 /// A pasted file list is not used: KakaoTalk 26.10 took Ctrl+V with files and did nothing

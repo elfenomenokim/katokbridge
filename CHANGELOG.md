@@ -4,7 +4,12 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 `MAJOR.MINOR.PATCH`.
 
-## [Unreleased]
+## [0.3.0] - 2026-12-29
+
+### Added
+
+- `save` and the `kakao_save` MCP tool save received files and photos on macOS, Windows and Android (`--android`). They return the path, sender, time, size and SHA-256, and never replace an existing file. macOS and Android also save every photo of a bundle; Windows refuses a bundle.
+- Android UI recovery restarts KakaoTalk once after a null root, never after a send is dispatched. If a send picker was already opened it stops instead of using the discarded selection.
 
 ## [0.2.1] - 2026-12-26
 

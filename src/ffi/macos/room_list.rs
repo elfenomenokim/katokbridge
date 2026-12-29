@@ -143,6 +143,37 @@ fn raise(ax: &CFType, main: &CFType, pid: i32, idle: u64) -> Result<Foreground> 
     focused(ax, main, pid)?;
     Ok(previous)
 }
+// 26.9 returns kAXErrorNoValue inside a photo mosaic, even though each
+// tile is in the AXCell. Require the same cell on both sides of that mosaic,
+// a unique tile under the point and an unchanged location before clicking.
+fn exposed_mosaic(system: &CFType, element: &CFType, point: CGPoint) -> bool {
+    if !role(element, "AXImage") { return false; }
+    let Some(cell) = ax_get(element, "AXParent").filter(|c| role(c, "AXCell")) else { return false };
+    let tiles: Vec<_> = children(&cell, "AXChildren").into_iter()
+        .filter(|e| role(e, "AXImage")).filter_map(|e| Some((ax_rect(&e)?, e))).collect();
+    if tiles.len() < 2 || !tiles.iter().any(|(r, e)| **e == *element && center(*r) == point)
+        || tiles.iter().filter(|(r, _)| in_rect(point, *r)).count() != 1 { return false; }
+    let left = tiles.iter().map(|(r, _)| r.origin.x).fold(f64::MAX, f64::min);
+    let right = tiles.iter().map(|(r, _)| r.origin.x + r.size.width).fold(f64::MIN, f64::max);
+    [left - 4.0, right + 4.0].into_iter().all(|x| {
+        let mut hit = std::ptr::null_mut();
+        let status = unsafe { AXUIElementCopyElementAtPosition(system, x as f32, point.y as f32, &mut hit) };
+        let hit = NonNull::new(hit).map(|p| unsafe { CFRetained::from_raw(p) });
+        status == 0 && hit.as_deref() == Some(&*cell)
+    })
+}
+/// The person's request is the permission; only a hand that is moving right now
+/// holds a click back. Opening the room counts as input too, so wait, do not refuse.
+fn hands_off() -> Result<()> {
+    let start = std::time::Instant::now();
+    loop {
+        let (unlocked, idle) = idle_state()?;
+        ensure!(unlocked, "screen is locked; photo was not opened");
+        if idle >= 1.0 { return Ok(()); }
+        ensure!(start.elapsed() < Duration::from_secs(20), "the mouse or keyboard is in constant use; photo was not opened");
+        sleep(Duration::from_millis(100));
+    }
+}
 fn click(
     ax: &CFType,
     main: &CFType,
@@ -168,14 +199,11 @@ fn click(
         )
     };
     let mut hit = std::ptr::null_mut();
-    ensure!(
-        unsafe {
-            AXUIElementCopyElementAtPosition(&system, point.x as f32, point.y as f32, &mut hit)
-        } == 0,
-        "cannot verify the topmost desktop control"
-    );
+    let status = unsafe { AXUIElementCopyElementAtPosition(&system, point.x as f32, point.y as f32, &mut hit) };
     let mut hit = NonNull::new(hit).map(|p| unsafe { CFRetained::from_raw(p) });
-    let verified = (0..7).any(|_| {
+    let mosaic = status == -25212 && count == 2 && exposed_mosaic(&system, element, point);
+    ensure!(status == 0 || mosaic, "cannot verify the topmost desktop control");
+    let verified = mosaic || (0..7).any(|_| {
         let Some(node) = &hit else {
             return false;
         };
@@ -616,8 +644,64 @@ pub fn conversation_bounds(window: &Window) -> Option<(u32, u32, bool)> {
     ))
 }
 
+fn tree(root: &CFType) -> Vec<CFRetained<CFType>> {
+    let mut result = Vec::new();
+    let mut pending = vec![root.retain()];
+    while let Some(node) = pending.pop() {
+        if result.len() >= 1000 { break; }
+        pending.extend(children(&node, "AXChildren"));
+        result.push(node);
+    }
+    result
+}
+
+/// Own only the viewer created by this command; cancel its sheet before closing it.
+struct PhotoViewer {
+    app: CFRetained<CFType>,
+    before: Vec<CFRetained<CFType>>,
+    window: Option<CFRetained<CFType>>,
+}
+impl PhotoViewer {
+    fn find_new(&self) -> Result<Option<CFRetained<CFType>>> {
+        let mut new = children(&self.app, "AXWindows").into_iter()
+            .filter(|w| !self.before.iter().any(|old| **old == **w))
+            .filter(|w| ax_string(w, "AXTitle").is_some_and(|s| s.contains(", 20")));
+        let first = new.next();
+        ensure!(new.next().is_none(), "several new photo windows appeared; cannot choose one");
+        Ok(first)
+    }
+}
+impl Drop for PhotoViewer {
+    fn drop(&mut self) {
+        let window = self.window.take().or_else(|| self.find_new().ok().flatten());
+        if let Some(window) = window {
+            for sheet in tree(&window).into_iter().filter(|e| role(e, "AXSheet")) {
+                if let Some(cancel) = tree(&sheet).into_iter().find(|e| ax_string(e, "AXIdentifier").as_deref() == Some("CancelButton")) {
+                    let _ = unsafe { AXUIElementPerformAction(&*cancel, &CFString::from_str("AXPress")) };
+                }
+            }
+            if let Some(close) = ax_get(&window, "AXCloseButton") {
+                let _ = unsafe { AXUIElementPerformAction(&*close, &CFString::from_str("AXPress")) };
+            }
+        }
+    }
+}
+
+struct SheetGuard(CFRetained<CFType>);
+impl Drop for SheetGuard {
+    fn drop(&mut self) {
+        for sheet in tree(&self.0).into_iter().filter(|e| role(e, "AXSheet")) {
+            if let Some(cancel) = tree(&sheet).into_iter().find(|e| ax_string(e, "AXIdentifier").as_deref() == Some("CancelButton")) {
+                let _ = unsafe { AXUIElementPerformAction(&*cancel, &CFString::from_str("AXPress")) };
+            }
+        }
+    }
+}
+
 /// The message rows of one room window, read from its Accessibility tree from the newest upward.
 pub struct RoomRows {
+    pid: i32,
+    app: CFRetained<CFType>,
     window: CFRetained<CFType>,
     viewport: CFRetained<CFType>,
     list: CFRetained<CFType>,
@@ -634,6 +718,7 @@ pub struct RoomRows {
 
 impl RoomRows {
     pub fn new(window: &Window) -> Option<Self> {
+        let pid = i32::try_from(window.pid).ok()?;
         let app = app_ax(window).ok()?;
         let window = room_window(&app, window)?;
         let (viewport, list) = table(&window)?;
@@ -649,6 +734,8 @@ impl RoomRows {
         .map(CFString::from_static_str);
         let names = CFArray::from_retained_objects(&names);
         Some(Self {
+            pid,
+            app,
             window,
             viewport,
             list,
@@ -754,6 +841,157 @@ impl RoomRows {
             }
         }
         last
+    }
+
+    /// A bundle is one AXRow with one AXImage per tile. Open the requested tile
+    /// directly: the viewer has neither a position counter nor accessible arrows.
+    pub fn save_photo_at(&mut self, index: usize, ordinal: usize, count: usize, downloads: &std::path::Path) -> Result<String> {
+        hands_off()?;
+        self.show(index)?;
+        let row = self.rows.get(index).context("photo row disappeared")?;
+        ensure!(matches!(self.item(row), Some(Row::Message { from, texts, .. }) if from != Sender::Me && texts.iter().filter(|t| *t == "[사진]").count() == count), "photo row changed");
+        let images: Vec<_> = row_controls(row).into_iter().filter(|e| role(e, "AXImage") && ax_rect(e).is_some_and(|r| r.size.width >= 40.0 && r.size.height >= 40.0)).collect();
+        ensure!(images.len() == count && ordinal < count, "expected {count} accessible photo tiles but found {}", images.len());
+        let before = children(&self.app, "AXWindows");
+        let _foreground = raise(&self.app, &self.window, self.pid, 0)?;
+        hands_off()?;
+        let viewport = ax_rect(&self.viewport).context("room viewport disappeared")?;
+        click(&self.app, &self.window, self.pid, &images[ordinal], 2, viewport)?;
+        let mut viewer = PhotoViewer { app: self.app.clone(), before, window: None };
+        let start = std::time::Instant::now();
+        while start.elapsed() < Duration::from_secs(8) {
+            if let Some(found) = viewer.find_new()? { viewer.window = Some(found); break; }
+            sleep(Duration::from_millis(100));
+        }
+        let win = viewer.window.as_ref().context("photo viewer did not open")?;
+        let save = tree(win).into_iter().find(|e| role(e, "AXButton") && ax_string(e, "AXHelp").is_some_and(|s| s.contains("⌘S")))
+            .context("photo viewer exposes no Save button")?;
+        // A just-received image may still be loading even after the viewer appears.
+        sleep(Duration::from_secs(2));
+        let start = std::time::Instant::now();
+        let mut last_press = None;
+        let mut chose_one = false;
+        let sheet = loop {
+            let nodes = tree(win);
+            if let Some(s) = nodes.iter().find(|e| role(e, "AXSheet") && ax_string(e, "AXIdentifier").as_deref() == Some("save-panel")) {
+                ensure!(count == 1 || chose_one, "photo viewer did not offer Save This Photo");
+                break (*s).clone();
+            }
+            ensure!(!nodes.iter().any(|e| role(e, "AXSheet")), "unexpected photo viewer sheet; nothing confirmed");
+            ensure!(start.elapsed() < Duration::from_secs(30), "photo save panel did not open");
+            if !chose_one && nodes.iter().any(|e| role(e, "AXMenu")) {
+                ensure!(count > 1, "photo bundle has no reliable image count");
+                let one = nodes.iter().find(|e| role(e, "AXMenuItem") && ax_string(e, "AXIdentifier").as_deref() == Some("saveOneForMultiPhoto:"))
+                    .context("photo viewer has no Save This Photo menu item")?;
+                ensure!(unsafe { AXUIElementPerformAction(&**one, &CFString::from_str("AXPress")) } == 0, "photo viewer did not accept Save This Photo");
+                chose_one = true;
+            } else if !chose_one && last_press.is_none_or(|t: std::time::Instant| t.elapsed() >= Duration::from_secs(5)) {
+                // 26.9 returns kAXErrorCannotComplete while tracking the bundle menu.
+                let result = unsafe { AXUIElementPerformAction(&*save, &CFString::from_str("AXPress")) };
+                ensure!(result == 0 || (count > 1 && result == -25204), "photo viewer did not accept Save");
+                last_press = Some(std::time::Instant::now());
+            }
+            sleep(Duration::from_millis(150));
+        };
+        let controls = tree(&sheet);
+        let by_id = |id: &str| controls.iter().find(|e| ax_string(e, "AXIdentifier").as_deref() == Some(id));
+        let field = by_id("saveAsNameTextField").context("photo save name field is unavailable")?;
+        let mut name = ax_string(field, "AXValue").context("photo save name is unavailable")?;
+        let path = std::path::Path::new(&name);
+        ensure!(path.file_name().and_then(|s| s.to_str()) == Some(&name), "unsafe photo save name");
+        if count > 1 {
+            // KakaoTalk proposes the same timestamp for all pictures in a bundle.
+            let stem = path.file_stem().and_then(|s| s.to_str()).context("photo save name has no stem")?;
+            name = format!("{stem}-{:02}{}", ordinal + 1, &name[stem.len()..]);
+            ensure!(unsafe { AXUIElementSetAttributeValue(field, &CFString::from_str("AXValue"), &CFString::from_str(&name)) } == 0
+                && ax_string(field, "AXValue").as_deref() == Some(&name), "bundle photo save name did not verify");
+        }
+        let location = controls.iter().find(|e| role(e, "AXPopUpButton") && (ax_string(e, "AXIdentifier").as_deref() == Some("where popup") || label(e).as_deref() == Some("where popup")))
+            .and_then(|e| ax_string(e, "AXValue")).context("photo save location is unavailable")?;
+        ensure!(matches!(location.as_str(), "다운로드" | "Downloads"), "photo save location is not Downloads; cancelled");
+        for entry in std::fs::read_dir(downloads)? {
+            let entry = entry?;
+            let existing = entry.file_name().to_string_lossy().to_string();
+            let stem = std::path::Path::new(&existing).file_stem().and_then(|s| s.to_str()).unwrap_or("");
+            let proposed = std::path::Path::new(&name).file_stem().and_then(|s| s.to_str()).unwrap_or(&name);
+            ensure!(existing != name && stem != proposed, "photo name already exists in Downloads; cancelled");
+        }
+        let ok = by_id("OKButton").context("photo save panel has no OK button")?;
+        ensure!(unsafe { AXUIElementPerformAction(&**ok, &CFString::from_str("AXPress")) } == 0, "photo save was not accepted");
+        let start = std::time::Instant::now();
+        while tree(win).iter().any(|e| role(e, "AXSheet")) {
+            ensure!(start.elapsed() < Duration::from_secs(8), "photo save panel stayed open; cancelled without replacing");
+            sleep(Duration::from_millis(100));
+        }
+        Ok(name)
+    }
+
+    /// Save a colliding file under a verified free name through KakaoTalk's own save panel.
+    pub fn save_file_as(&mut self, index: usize, name: &str, chosen: &str, downloads: &std::path::Path) -> Result<()> {
+        self.show(index)?;
+        let row = self.rows.get(index).context("attachment row disappeared")?;
+        ensure!(matches!(self.item(row), Some(Row::Message { texts, .. }) if texts.iter().any(|t| t.contains(name))), "attachment row changed");
+        let button = row_controls(row).into_iter().find(|e| role(e, "AXButton") && matches!(label(e).as_deref(), Some("다른 이름으로 저장" | "Save As")))
+            .context("KakaoTalk exposes no Save As button for the colliding file")?;
+        let _sheet_guard = SheetGuard(self.window.clone());
+        navigation_guard(0)?;
+        ensure!(unsafe { AXUIElementPerformAction(&*button, &CFString::from_str("AXPress")) } == 0, "KakaoTalk did not open Save As");
+        let start = std::time::Instant::now();
+        let sheet = loop {
+            if let Some(s) = tree(&self.window).into_iter().find(|e| role(e, "AXSheet") && ax_string(e, "AXIdentifier").as_deref() == Some("save-panel")) { break s; }
+            ensure!(start.elapsed() < Duration::from_secs(8), "file Save As panel did not open");
+            sleep(Duration::from_millis(100));
+        };
+        let controls = tree(&sheet);
+        let by_id = |id: &str| controls.iter().find(|e| ax_string(e, "AXIdentifier").as_deref() == Some(id));
+        let location = controls.iter().find(|e| role(e, "AXPopUpButton") && (ax_string(e, "AXIdentifier").as_deref() == Some("where popup") || label(e).as_deref() == Some("where popup")))
+            .and_then(|e| ax_string(e, "AXValue")).context("file save location is unavailable")?;
+        ensure!(matches!(location.as_str(), "다운로드" | "Downloads"), "file save location is not Downloads; cancelled");
+        ensure!(std::path::Path::new(chosen).file_name().and_then(|s| s.to_str()) == Some(chosen), "unsafe Save As name");
+        let field = by_id("saveAsNameTextField").context("file Save As name field is unavailable")?;
+        ensure!(unsafe { AXUIElementSetAttributeValue(field, &CFString::from_str("AXValue"), &CFString::from_str(chosen)) } == 0, "could not set the free file name");
+        ensure!(ax_string(field, "AXValue").as_deref() == Some(chosen), "file save name did not verify");
+        ensure!(!downloads.join(chosen).exists(), "file save name appeared in Downloads; cancelled");
+        let ok = by_id("OKButton").context("file Save As panel has no OK button")?;
+        ensure!(unsafe { AXUIElementPerformAction(&**ok, &CFString::from_str("AXPress")) } == 0, "file Save As was not accepted");
+        let start = std::time::Instant::now();
+        while tree(&self.window).iter().any(|e| role(e, "AXSheet")) {
+            ensure!(start.elapsed() < Duration::from_secs(8), "file Save As panel stayed open; cancelled without replacing");
+            sleep(Duration::from_millis(100));
+        }
+        Ok(())
+    }
+
+    /// Return the visible controls of the verified attachment row, without pressing them.
+    pub fn attachment_controls(&mut self, index: usize, name: &str) -> Result<(Vec<String>, Vec<String>)> {
+        self.show(index)?;
+        let row = self.rows.get(index).context("attachment row disappeared")?;
+        let current = self.item(row).context("attachment row could not be read")?;
+        ensure!(matches!(&current, Row::Message { texts, .. } if texts.iter().any(|t| t.contains(name))),
+            "attachment row changed; nothing pressed");
+        let controls = row_controls(row);
+        let labels = controls.iter().filter(|e| role(e, "AXButton")).filter_map(|e| label(e)).collect();
+        let texts = controls.iter().filter_map(|e| ax_string(e, "AXValue").or_else(|| ax_string(e, "AXTitle"))).collect();
+        Ok((labels, texts))
+    }
+
+    /// Press only the save control in the exact attachment row which was read.
+    pub fn press_save(&mut self, index: usize, name: &str) -> Result<()> {
+        self.show(index)?;
+        let row = self.rows.get(index).context("attachment row disappeared")?;
+        let current = self.item(row).context("attachment row could not be read")?;
+        ensure!(matches!(&current, Row::Message { texts, .. } if texts.iter().any(|t| t.contains(name))),
+            "attachment row changed; nothing pressed");
+        let controls = row_controls(row);
+        let buttons: Vec<_> = controls.iter()
+            .filter(|e| role(e, "AXButton") && matches!(label(e).as_deref(), Some("저장" | "Save")))
+            .collect();
+        let labels: Vec<_> = controls.iter().filter(|e| role(e, "AXButton")).filter_map(|e| label(e)).collect();
+        ensure!(buttons.len() == 1, "file save control is unavailable (buttons: {})", labels.join(", "));
+        navigation_guard(0)?;
+        ensure!(unsafe { AXUIElementPerformAction(&**buttons[0], &CFString::from_str("AXPress")) } == 0,
+            "KakaoTalk did not accept the save action");
+        Ok(())
     }
 
     pub fn at_start(&self) -> bool {
@@ -1647,6 +1885,19 @@ mod tests {
             part("AXTextArea", "네", [234., 18., 128., 16.]),
         ];
         assert_eq!(item(&bare), message(Sender::Me, None, &["네"]));
+    }
+
+    #[test]
+    fn one_bundle_has_one_photo_marker_per_accessible_tile() {
+        let bundle = [
+            part("AXButton", "프로필", [10., 10., 36., 36.]),
+            part("AXButton", "공유", [325., 148., 32., 32.]),
+            part("AXStaticText", "Sender", [55., 9., 55., 18.]),
+            part("AXImage", "", [54., 38., 253., 127.]),
+            part("AXImage", "", [54., 164., 127., 127.]),
+            part("AXImage", "", [180., 164., 127., 127.]),
+        ];
+        assert_eq!(item(&bundle), message(Sender::Name("Sender".into()), None, &["[사진]"; 3]));
     }
 
     #[test]

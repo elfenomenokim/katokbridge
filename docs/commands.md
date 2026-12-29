@@ -9,6 +9,7 @@
 | `read --watch` | Keep reading and print only new messages (`--interval`, 5 s minimum and default) | ✓ | ✓ | ✓ |
 | `read --since-last` | Only what arrived since the previous read of that room | ✓ | ✓ | ✓ |
 | `read --since HH:MM` | Only today's messages from that time on (24-hour clock) | ✓ | ✓ | |
+| `save --chat NAME [--file PART] [--photo] [--last N] [--to DIR]` | Save received files or photos | ✓ | ✓ | ✓ |
 | `send --chat NAME --text TEXT` | Send one message, guarded (not empty, at most 4000 UTF-16 units, no control characters; several lines on macOS and Windows) | ✓ | ✓ | ✓ |
 | `send --draft` | Prepare the message or the files in the room and stop; you press send | ✓ | ✓ | |
 | `send --file PATH` | Send files of one folder (repeat it for each file), then the text if there is one | | ✓ | |
@@ -28,6 +29,8 @@
 Every command takes `--json` (or `--format json|jsonl`), `--android [--serial SERIAL]` and `--config FILE`.
 
 **Finding the right room.** `--chat` is matched exactly first, then by prefix, substring and Korean initial consonants (초성) against the local index. If several rooms tie and you configured Jev or Gemini Decision, it asks that helper to pick (anonymous features only); otherwise it stops with the candidates. On a desktop, a room that is not open is opened from the Chats or Friends list by its indexed name.
+
+`save` defaults to the newest matching item and the local Downloads directory (on Windows, the folder that KakaoTalk's Save As shows). It reports the original name, sender, time, absolute path, bytes and SHA-256; unknown sender or time is `null`. Photos also report pixel width and height. An existing file is never replaced: a new download with a taken name gets a numbered one. `already_saved` is true when KakaoTalk had downloaded the file before. `--last N` counts bubbles, and `items` lists every photo of a bundle (macOS and Android). A later failure during `--last N` can leave earlier items saved. `kakao_save` is always listed by MCP and reports the same refusals. What each platform searches is in [limits](https://github.com/elfenomenokim/katokbridge/blob/main/docs/limits.md).
 
 ## Settings and environment variables
 

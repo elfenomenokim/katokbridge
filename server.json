@@ -7,12 +7,12 @@
     "url": "https://github.com/elfenomenokim/katokbridge",
     "source": "github"
   },
-  "version": "0.2.1",
+  "version": "0.3.0",
   "packages": [
     {
       "registryType": "cargo",
       "identifier": "katokbridge",
-      "version": "0.2.1",
+      "version": "0.3.0",
       "transport": {
         "type": "stdio"
       },

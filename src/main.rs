@@ -17,6 +17,10 @@ mod index;
 mod keys;
 mod login;
 mod mcp;
+mod android_save;
+mod save;
+#[cfg(windows)]
+mod win_save;
 #[cfg(any(target_os = "macos", windows, test))]
 mod history;
 #[cfg(target_os = "macos")]
@@ -159,6 +163,23 @@ enum Verb {
         watch: bool,
         #[arg(long, requires = "watch", default_value_t = 5, value_parser = clap::value_parser!(u64).range(5..))]
         interval: u64,
+    },
+    /// Save received attachments from a room on this computer.
+    Save {
+        #[arg(long)]
+        chat: String,
+        /// Match part of a file name.
+        #[arg(long, conflicts_with = "photo")]
+        file: Option<String>,
+        /// Save photographs.
+        #[arg(long)]
+        photo: bool,
+        /// Number of newest matching attachments.
+        #[arg(long, default_value_t = 1)]
+        last: usize,
+        /// Destination directory (defaults to Downloads).
+        #[arg(long)]
+        to: Option<PathBuf>,
     },
     Send {
         #[arg(long)]
@@ -970,7 +991,7 @@ fn run() -> Result<()> {
         None => native::version(),
     };
     let p = profile(version.as_deref());
-    if adb.is_none() && matches!(cli.verb, Verb::Read { .. } | Verb::Send { .. }) {
+    if adb.is_none() && matches!(cli.verb, Verb::Read { .. } | Verb::Send { .. } | Verb::Save { .. }) {
         let t = Instant::now();
         login::continue_if_needed(p, &store, idle, matches!(cli.verb, Verb::Read { .. }))?;
         timing::lap("login_check", t);
@@ -1181,6 +1202,31 @@ fn run() -> Result<()> {
                 fmt,
                 &json!({"requested": if starting { "start" } else { "quit" }}),
             )?;
+        }
+        Verb::Save { chat, file, photo, last, to } => {
+            ensure!(last > 0, "--last must be at least 1");
+            let chat = normal(&chat);
+            ensure!(!chat.is_empty(), "chat must not be empty");
+            if let Some(d) = &adb {
+                let result = android_save::run(d, &chat, file.as_deref(), photo, last, to.as_deref())?;
+                return out(fmt, &json!({"chat": chat, "items": result}));
+            }
+            #[cfg(any(target_os = "macos", windows))]
+            {
+                #[cfg(target_os = "macos")]
+                use save::run as save_run;
+                #[cfg(windows)]
+                use win_save::run as save_run;
+                let (window, route, _) = index::resolve(p, &settings, index_dir, &chat, idle, true)?;
+                let _opened = CloseOnDrop((!route.starts_with("open_")).then(|| window.clone()));
+                let result = save_run(&window, file.as_deref(), photo, last, to.as_deref())?;
+                out(fmt, &json!({"chat": chat, "items": result}))?;
+            }
+            #[cfg(not(any(target_os = "macos", windows)))]
+            {
+                let _ = (file, photo, last, to);
+                bail!("saving attachments is not supported on this platform yet");
+            }
         }
         Verb::Read {
             chat,
@@ -1611,6 +1657,7 @@ fn desktop_ready(verb: &Verb) -> Result<()> {
             | Verb::Friends
             | Verb::OpenChats
             | Verb::Read { .. }
+            | Verb::Save { .. }
             | Verb::Send { .. }
             | Verb::Index { .. }
     ) {

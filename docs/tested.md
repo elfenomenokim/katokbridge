@@ -6,12 +6,12 @@ Plain status, not hopes. "Tested" means we ran the release build against a real 
 
 | Setup | Status |
 |---|---|
-| macOS, Apple silicon (Mac mini M4), KakaoTalk 26.9.0 in Korean | Tested: read, send |
-| Windows 11 x64 laptop, KakaoTalk 26.10.0.5364 | Tested: read, send |
+| macOS, Apple silicon (Mac mini M4), KakaoTalk 26.9.0 in Korean | Tested: read, send, save |
+| Windows 11 x64 laptop, KakaoTalk 26.10.0.5364 | Tested: read, send, save |
 | Windows 11 x64 desktop, KakaoTalk 26.11.0.5380 | Tested: read. Sending is enabled (same measured layout as 26.10); no live send recorded yet. Other KakaoTalk versions are **read-only** (no known send layout) |
 | Windows 10 x64 desktop, KakaoTalk 26.11.0.5380 in Korean, 100 % scale | Tested: read by copy, also covered and minimized; send into an open room |
 | Android tablet: Galaxy Tab S8 Ultra (portrait) | Tested: chats, read, send |
-| Android tablet: iPlay 60 (portrait) | Tested: chats. Other commands: no result recorded here |
+| Android tablet: iPlay 60, KakaoTalk 26.11.1 | Tested: chats, save (landscape). Other commands: no result recorded here |
 | Android foldable: Galaxy Z Fold4, KakaoTalk 26.10.2, kakaocli 0.1.1 | **Cover panel** tested: chats, read, self-chat send. **Main panel** tested: chats, read (no send). The main panel was opened by a software override; **the phone was not physically unfolded.** |
 | Android phones (other models), landscape, custom chat folders | Not tested |
 | macOS on Intel, Windows on ARM | Built or expected to work; **not tested** |

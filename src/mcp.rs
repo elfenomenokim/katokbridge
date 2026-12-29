@@ -34,6 +34,21 @@ struct Read {
 }
 
 #[derive(serde::Deserialize, schemars::JsonSchema)]
+struct Save {
+    /// Exact room name.
+    chat: String,
+    /// Part of the original filename.
+    file: Option<String>,
+    /// Select photographs instead of files.
+    #[serde(default)]
+    photo: bool,
+    /// Number of newest matching items (default 1).
+    last: Option<usize>,
+    /// Destination directory (default Downloads on this computer).
+    to: Option<String>,
+}
+
+#[derive(serde::Deserialize, schemars::JsonSchema)]
 struct Message {
     /// Room name as kakao_chats shows it.
     chat: String,
@@ -100,6 +115,19 @@ impl Bridge {
     }
 
     #[tool(
+        description = "Save received attachments from one KakaoTalk room to a directory on this computer. Returns paths, names, sender, time, sizes and SHA-256.",
+        annotations(title = "Save a KakaoTalk attachment", read_only_hint = false, destructive_hint = false, open_world_hint = false)
+    )]
+    async fn kakao_save(&self, Parameters(p): Parameters<Save>) -> CallToolResult {
+        let mut args = vec!["save".into(), option("--chat", &p.chat)];
+        if let Some(file) = &p.file { args.push(option("--file", file)); }
+        if p.photo { args.push("--photo".into()); }
+        if let Some(last) = p.last { args.push(option("--last", &last.to_string())); }
+        if let Some(to) = &p.to { args.push(option("--to", to)); }
+        self.run(args).await
+    }
+
+    #[tool(
         description = "Put a message in the message box of a KakaoTalk (카톡) room and stop. Nothing is sent: the person checks it and presses 전송 (send). Fails if the box already holds text.",
         annotations(title = "Draft in KakaoTalk", read_only_hint = false, destructive_hint = false, open_world_hint = false)
     )]
@@ -127,6 +155,12 @@ impl Bridge {
     }
 
     async fn call(&self, args: Vec<OsString>) -> Result<(bool, String)> {
+        // A large attachment can take minutes, and a request can contain several.
+        let limit = if args.first().is_some_and(|arg| arg == "save") {
+            Duration::from_secs(3600)
+        } else {
+            LIMIT
+        };
         let mut command = tokio::process::Command::new(std::env::current_exe()?);
         command
             .args(&self.options)
@@ -138,10 +172,10 @@ impl Bridge {
             .kill_on_drop(true);
         #[cfg(windows)]
         command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-        let output = tokio::time::timeout(LIMIT, command.output())
+        let output = tokio::time::timeout(limit, command.output())
             .await
             .with_context(|| {
-                format!("KakaoTalk did not answer in {} seconds; look at the room before trying again", LIMIT.as_secs())
+                format!("KakaoTalk did not answer in {} seconds; look at the room before trying again", limit.as_secs())
             })?
             .context("cannot start katokbridge")?;
         let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).trim().to_owned();
@@ -225,8 +259,8 @@ mod tests {
 
     #[test]
     fn send_is_listed_only_when_it_was_turned_on() {
-        assert_eq!(names(true, false), ["kakao_chats", "kakao_draft", "kakao_read", "kakao_status"]);
-        assert_eq!(names(false, false), ["kakao_chats", "kakao_read", "kakao_status"]);
+        assert_eq!(names(true, false), ["kakao_chats", "kakao_draft", "kakao_read", "kakao_save", "kakao_status"]);
+        assert_eq!(names(false, false), ["kakao_chats", "kakao_read", "kakao_save", "kakao_status"]);
         assert!(names(true, true).contains(&"kakao_send".to_owned()));
     }
 

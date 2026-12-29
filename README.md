@@ -89,6 +89,10 @@ Claude can read and draft from the start. To let it send, see [Turn on sending](
 
 Agents that run shell commands, such as Claude Code and Codex, can also call `katokbridge read` without any of this.
 
+## Saving received files
+
+`katokbridge save --chat NAME --file PART --to DIR --json` saves a received file; use `--photo` for photos. It works with the KakaoTalk app on macOS and Windows, and with `--android` on a phone or tablet. `kakao_save` does the same over MCP. Photos come in the quality the sender chose. See [limits](https://github.com/elfenomenokim/katokbridge/blob/main/docs/limits.md).
+
 ## Before you use it
 
 - This is unofficial. Automating your account may break Kakao's terms, and Kakao could restrict the account.

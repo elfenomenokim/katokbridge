@@ -86,6 +86,10 @@ codex mcp add katokbridge -- katokbridge mcp
 
 클로드 코드나 코덱스처럼 명령어를 실행할 수 있는 곳에서는 연결 없이 `katokbridge read`를 바로 시켜도 됩니다.
 
+## 받은 파일 저장
+
+`katokbridge save --chat 이름 --file 파일명일부 --to 폴더 --json`으로 받은 파일을 저장합니다. 사진은 `--photo`를 씁니다. macOS와 Windows의 카카오톡, 그리고 `--android`를 붙이면 폰과 태블릿에서도 됩니다. MCP에서는 `kakao_save`가 같은 일을 합니다. 사진은 보낸 사람이 고른 화질로 저장됩니다. [한계](https://github.com/elfenomenokim/katokbridge/blob/main/docs/ko/limits.md)를 보세요.
+
 ## 알아 둘 것
 
 - 비공식 도구입니다. 계정 자동화는 카카오 약관에 어긋날 수 있고 이용이 제한될 수도 있습니다.

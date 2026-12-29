@@ -10,6 +10,14 @@
 - `--draft` never overwrites what is in the message field. A second draft is refused until the first one is sent or removed.
 - After `--draft` your previous window comes back to the front, so the prepared room can lie behind it.
 
+**Saving attachments**
+
+- Only received items in the loaded or recent part of a room are searched. Your own files are not saved. Saving cannot recover quality that the sender did not send.
+- macOS: a file KakaoTalk downloaded before is reused only when a file of that name in Downloads agrees with the size in the row. The photo viewer needs an unlocked desktop and waits for a moment without mouse or keyboard input; its save panel must point to Downloads.
+- Windows: single photos only. A bundle of photos is refused with its count, because KakaoTalk gives no separate control for each. A file downloaded before must match one file by name and shown size in the folder that Open Folder shows.
+- Android: KakaoTalk downloads the item, adb copies it, and size and SHA-256 are compared. Only the new copy that this made on the device is then removed. If Android asks which app should open the file, the command stops.
+- Tried with a text file, an xlsx, two files of one name, and photos in original and normal quality on each platform. An original 4000×3000 photo arrived byte-identical. Downloading a large file for the first time, and other KakaoTalk versions than those in [tested](https://github.com/elfenomenokim/katokbridge/blob/main/docs/tested.md), were not tried. Linux has no desktop saving.
+
 **macOS**
 
 - The message quoted above a reply and the title and description of a link preview are missing. The reply itself starts with `[답장]`, and the address of the link is there.
