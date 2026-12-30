@@ -80,6 +80,8 @@ codex mcp add katokbridge -- katokbridge mcp
 }
 ```
 
+맥의 Claude 앱은 `~/.local/bin`을 찾아보지 않으니 터미널에서 `echo ~/.local/bin/katokbridge`를 실행해 나온 전체 경로를 `command`에 적으세요.
+
 새 대화를 열고 물어보세요. "프로젝트 팀 카톡방에서 나한테 부탁한 것만 뽑아 줘"
 
 처음에는 읽기와 입력창에 넣기만 됩니다. 보내기까지 맡기려면 [보내기 켜기](https://github.com/elfenomenokim/katokbridge/blob/main/docs/ko/send.md)를 보세요.

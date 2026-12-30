@@ -83,6 +83,8 @@ codex mcp add katokbridge -- katokbridge mcp
 }
 ```
 
+On a Mac, the Claude app does not look in `~/.local/bin`. Run `echo ~/.local/bin/katokbridge` in Terminal and write the full path it prints as `command`.
+
 Open a new conversation and ask: "What do people in the Project team room on KakaoTalk want from me?"
 
 Claude can read and draft from the start. To let it send, see [Turn on sending](https://github.com/elfenomenokim/katokbridge/blob/main/docs/send.md).
