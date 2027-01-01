@@ -8,12 +8,11 @@
 ```console
 $ katokbridge setup
 $ katokbridge --android chats
-Sample
 Project team
 Family
 ...
 
-$ katokbridge --android read --chat "Sample"
+$ katokbridge --android read --chat "Project team"
 오후 4:02 me: katokbridge 데모 준비 중
 오후 4:02 me: Hello from katokbridge!
 ...
@@ -22,8 +21,8 @@ $ katokbridge --android read --chat "Sample"
 3. To send, set `send_enabled = true` in the config, try `--dry-run`, then message **your own self chat** first:
 
 ```console
-$ katokbridge --android send --self --chat "Sample" --text "Hello from katokbridge!"
-chat: Sample
+$ katokbridge --android send --self --chat "My Name" --text "Hello from katokbridge!"
+chat: My Name
 text: Hello from katokbridge!
 route: kakao-picker
 appeared: true

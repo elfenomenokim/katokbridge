@@ -2900,7 +2900,7 @@ fn a_misread_search_result_is_still_the_wanted_room() {
     let is = |seen: &str, wanted: &str| search_result_is(seen, &crate::fold(wanted));
     assert!(is("0 다 Examp1e R6om", "Example Room"));
     assert!(is("0 [예시모임1 주말스타디 x 글쓰기 입문", "[예시모임] 주말스터디 x 글쓰기 입문"));
-    assert!(!is("[예시모임] 주말스터디 x 글쓰기 입문 심화반", "[예시모임] 주말스터디 x 러스트"));
+    assert!(!is("[예시모임] 주말스터디 x 글쓰기 입문 심화반", "[예시모임] 주말스터디 x 글쓰기"));
     assert!(!is("", "예시모임") && !is("다른 방 이름입니다", "[예시모임] 주말스터디"));
 }
 enum RowMatch {

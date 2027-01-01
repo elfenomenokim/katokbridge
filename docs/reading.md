@@ -4,8 +4,8 @@
 
 | | Source of the text | When that fails |
 |---|---|---|
-| macOS | Text, sender and time that KakaoTalk gives macOS Accessibility | One screen by OCR, and `note` says so (Apple Vision, then RapidOCR) |
-| Windows | KakaoTalk's own "select all" and "copy" in the message list of that room | One screen by OCR, and `note` says why (RapidOCR, then Windows.Media.Ocr) |
+| macOS | Text, sender and time that KakaoTalk gives macOS Accessibility | One screen by OCR, and `note` says so (Apple Vision, optional Gemini, then RapidOCR) |
+| Windows | KakaoTalk's own "select all" and "copy" in the message list of that room | One screen by OCR, and `note` says why (RapidOCR, optional Gemini, then Windows.Media.Ocr) |
 | Android | The UI tree over adb | Screenshot OCR |
 
 KakaoTalk gives no text for a date divider, so on a Mac that one strip is captured and read when the date matters. With a Gemini key, Gemini reads only the frames local OCR reads weakly. `provider` in the JSON names the source (`kakaotalk-accessibility` for the original text on a Mac, `kakaotalk-copy` on Windows).

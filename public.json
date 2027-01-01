@@ -71,7 +71,6 @@
     "docs/diagrams/command-flow.ko.light.png",
     "docs/diagrams/command-flow.ko.dark.png",
     "docs/demo/README.md",
-    "docs/demo/send.gif",
     "docs/diagrams/render.py",
     "src/android_fixtures/tablet_chats.xml",
     "src/android_fixtures/tablet_friends.xml",

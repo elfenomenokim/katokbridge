@@ -41,7 +41,7 @@ Config: `~/.config/katokbridge/config.toml` on macOS/Linux, `%LOCALAPPDATA%\kato
 ```toml
 send_enabled = false        # sends stay off until you opt in
 idle_seconds = 120          # accepted for compatibility; nothing waits on it
-agent_only = false          # true only on a dedicated automation desktop
+agent_only = false          # only shown by doctor; changes no behaviour
 rapidocr_enabled = true
 native_ocr_timeout_ms = 2000
 send_interval_seconds = 3
@@ -54,15 +54,15 @@ Environment: `KAKAOTALK_ID` / `KAKAOTALK_PASSWORD` (login), `GEMINI_API_KEY`, `G
 
 ## Optional providers
 
-All off until you add a key; the CLI works end to end without any of them.
+Cloud providers are off until you add a key; local OCR needs none.
 
 | Provider | What it adds | Without it |
 |---|---|---|
 | Apple Vision (built into macOS) | Offline OCR | always present on macOS |
 | Windows.Media.Ocr (built into Windows) | Offline OCR | install the Korean OCR capability |
-| RapidOCR ONNX (bundled DLLs on Windows; one ~23 MB model download, size- and SHA-256-verified) | Local PP-OCR: first choice on Windows, backup on macOS Apple silicon | `--no-rapidocr` or `rapidocr_enabled = false` |
+| RapidOCR ONNX (bundled DLLs on Windows; two model downloads totalling ~23 MB, size- and SHA-256-verified) | Local PP-OCR: first choice on Windows, last local fallback on macOS Apple silicon | `--no-rapidocr` or `rapidocr_enabled = false` |
 | Gemini (`GEMINI_API_KEY`) | Cloud transcription for hard frames; **sends a cropped conversation image to Google**. `GEMINI_OCR_MODEL` overrides the model; keys in `GEMINI_API_KEY_EXCLUDE` are never used | local OCR only; `--no-gemini` per command, `KATOKBRIDGE_GEMINI_OCR=off` globally |
 | Jev (`TYPESAFE_API_KEY` / `JEV_API_KEY`) | Tie-breaks ambiguous room names and sender sides | asks for an exact name |
 | Gemini Decision (`GEMINI_DECISION_API_KEY`, falls back to the Gemini key) | The same tie-breaks when no Jev key is set | same |
 
-`katokbridge keys set gemini|jev|kakao` prompts without echo and stores the key in the OS credential store (Keychain, Credential Manager, Secret Service), falling back to a private file next to the config (mode `0600`, owner-only ACL). Lookup order: environment → stored key → `key_files` in your config.
+`katokbridge keys set gemini|jev` prompts without echo and stores the key in the OS credential store (Keychain, Credential Manager, Secret Service), falling back to a private file next to the config (mode `0600`, owner-only ACL). `keys set kakao` requires the OS credential store. Lookup order: environment → stored key → `key_files` in your config.

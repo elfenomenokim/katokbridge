@@ -1707,9 +1707,9 @@ mod tests {
 
     #[test]
     fn fold_ignores_case_accents_and_spacing() {
-        assert_eq!(fold("Example Room"), fold("example  room"));
+        assert_eq!(fold("Exámple Room"), fold("example  room"));
         assert_eq!(fold("홍길동"), fold(" 홍길동 "));
-        assert_ne!(fold("Example Room"), fold("Sample"));
+        assert_ne!(fold("Example"), fold("Examine"));
     }
 
     #[test]

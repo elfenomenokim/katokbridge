@@ -42,8 +42,8 @@ mix). Nothing here needs the person except the steps listed as theirs.
 ## Layout
 
 - `src/main.rs`: CLI, config, read/send orchestration, output formats.
-- `src/macos.rs` + `src/macos/room_list.rs`: macOS capture, Vision OCR, Accessibility.
-- `src/windows.rs`: Windows capture, WinOCR, clipboard-verified send.
+- `src/ffi/macos.rs` + `src/ffi/macos/room_list.rs`: macOS capture, Vision OCR, Accessibility.
+- `src/ffi/windows.rs`: Windows capture, WinOCR, clipboard-verified send.
 - `src/android.rs`: adb UI-automation read and share-picker send.
 - `src/history.rs`: rows, dates, extent and read position shared by the macOS and Windows reads.
 - `src/mac_history.rs`: macOS reads from the Accessibility rows.
@@ -51,8 +51,10 @@ mix). Nothing here needs the person except the steps listed as theirs.
 - `src/ocr.rs`, `src/rapidocr.rs`, `src/rapidocr/db.rs`: OCR routing and local PP-OCR.
 - `src/provider.rs`, `src/keys.rs`: optional cloud providers and credential storage.
 - `src/index.rs`, `src/login.rs`, `src/account.rs`: room index, sign-in, account detection.
-- `release/`: public-release preparation (trace work order, public README draft, build
-  script, setup-flow proposal). Not part of the exported tool.
+- `src/mcp.rs`: MCP server on stdin and stdout. `src/save.rs`, `src/android_save.rs`, `src/win_save.rs`: save received files.
+- `src/setup.rs`: first-run config. `src/timing.rs`: step timings.
+- `release/`: public-release preparation (private-trace work order, MCP listing notes, build
+  script, setup-flow proposal and built archives). Not part of the exported tool; public README.md and README.ko.md are at the product root.
 
 ## Build and test
 

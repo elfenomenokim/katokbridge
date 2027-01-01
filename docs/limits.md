@@ -35,7 +35,7 @@
 - For several pictures KakaoTalk asks one more question (사진 묶어보내기). katokbridge does not answer it: it stops and says so. Send the pictures one by one, or use `--draft`.
 - With a picture or files on the clipboard the message is sent, but it cannot be copied from the room, so a send can come back unverified.
 - If KakaoTalk shows no file dialog after it took the files, katokbridge stops with an error and says that they may have been sent.
-- Sends work on KakaoTalk 26.10.0.5364 and 26.11.0.5380 (both tested); other versions are read-only.
+- Tested on KakaoTalk 26.10.0.5364 and 26.11.0.5380. Other versions are not tested, and there a room that is not open is not opened: open it in KakaoTalk first.
 - When two rooms have the same name (your self chat and an open chat, for example), katokbridge opens neither: open the right one in KakaoTalk and run the command again. An open room is always used as it is.
 - `send` into a room that is not open yet needs the layout of 26.11. Where it cannot read the whole search, it sends nothing and asks you to open the room first; `read` opens the first result and says so in `note`.
 - A copy does not tell what kind of message a line is. A message that is only the word `사진`, `동영상` or `이모티콘`, or starts with `파일: `, comes out as `[사진]`, `[동영상]`, `[이모티콘]` or `[파일] name` also when a person typed it, and a reply looks like any other message.

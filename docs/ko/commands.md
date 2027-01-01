@@ -42,7 +42,7 @@
 ```toml
 send_enabled = false        # 직접 켜기 전까지 보내기는 꺼져 있습니다
 idle_seconds = 120          # 호환용으로 계속 읽지만 아무것도 기다리지 않습니다
-agent_only = false          # 전용 자동화 데스크톱에서만 true
+agent_only = false          # doctor에 표시만 되고 동작은 같음
 rapidocr_enabled = true
 native_ocr_timeout_ms = 2000
 send_interval_seconds = 3
@@ -55,15 +55,15 @@ send_burst = 3
 
 ## 선택 프로바이더
 
-키를 넣기 전까지 모두 꺼져 있고, 하나도 없이 처음부터 끝까지 동작합니다.
+클라우드 프로바이더는 키를 넣기 전까지 꺼져 있고, 로컬 OCR은 키가 필요 없습니다.
 
 | 프로바이더 | 더해 주는 것 | 없으면 |
 |---|---|---|
 | Apple Vision (macOS 내장) | 오프라인 OCR | macOS에는 항상 있음 |
 | Windows.Media.Ocr (Windows 내장) | 오프라인 OCR | 한국어 OCR 기능 설치 |
-| RapidOCR ONNX (Windows는 DLL 동봉, 모델은 한 번만 약 23 MB 다운로드, 크기·SHA-256 검증) | 로컬 PP-OCR. Windows에서는 첫 선택, Apple silicon macOS에서는 예비 | `--no-rapidocr` 또는 `rapidocr_enabled = false` |
+| RapidOCR ONNX (Windows는 DLL 동봉, 모델 두 개를 합쳐 약 23 MB 다운로드, 크기·SHA-256 검증) | 로컬 PP-OCR. Windows에서는 첫 선택, Apple silicon macOS에서는 마지막 로컬 예비 | `--no-rapidocr` 또는 `rapidocr_enabled = false` |
 | Gemini (`GEMINI_API_KEY`) | 어려운 프레임의 클라우드 전사. **잘라낸 대화 이미지가 Google로 갑니다.** `GEMINI_OCR_MODEL`로 모델 변경, `GEMINI_API_KEY_EXCLUDE`에 적힌 키는 쓰지 않음 | 로컬 OCR만. 명령마다 `--no-gemini`, 전체는 `KATOKBRIDGE_GEMINI_OCR=off` |
 | Jev (`TYPESAFE_API_KEY` / `JEV_API_KEY`) | 모호한 방 이름·보낸 사람 쪽 판별 | 정확한 이름을 요구함 |
 | Gemini Decision (`GEMINI_DECISION_API_KEY`, 없으면 Gemini 키 사용) | Jev 키가 없을 때 같은 판별 | 동일 |
 
-`katokbridge keys set gemini|jev|kakao`는 입력을 숨기고 묻고, OS 자격 증명 저장소(Keychain, Credential Manager, Secret Service)에 저장합니다. 저장소가 없으면 설정 옆의 비공개 파일(모드 `0600`, 소유자 전용 ACL)에 둡니다. 조회 순서는 환경 변수 → 저장된 키 → 설정의 `key_files`입니다.
+`katokbridge keys set gemini|jev`는 입력을 숨기고 묻고, OS 자격 증명 저장소(Keychain, Credential Manager, Secret Service)에 저장합니다. 저장소가 없으면 설정 옆의 비공개 파일(모드 `0600`, 소유자 전용 ACL)에 둡니다. `keys set kakao`는 OS 자격 증명 저장소가 필요합니다. 조회 순서는 환경 변수 → 저장된 키 → 설정의 `key_files`입니다.

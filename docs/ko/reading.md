@@ -5,8 +5,8 @@
 
 | | 원문을 얻는 곳 | 안 될 때 |
 |---|---|---|
-| macOS | macOS 손쉬운 사용으로 카카오톡이 알려 주는 글, 보낸 사람, 시각 | 한 화면을 OCR로 읽고 `note`에 적음(Apple Vision 다음 RapidOCR) |
-| Windows | 그 방의 메시지 목록에서 카카오톡 자체의 "전체 선택"과 "복사" | 한 화면을 OCR로 읽고 이유를 `note`에 적음(RapidOCR 다음 Windows.Media.Ocr) |
+| macOS | macOS 손쉬운 사용으로 카카오톡이 알려 주는 글, 보낸 사람, 시각 | 한 화면을 OCR로 읽고 `note`에 적음(Apple Vision, 선택적 Gemini, 다음 RapidOCR) |
+| Windows | 그 방의 메시지 목록에서 카카오톡 자체의 "전체 선택"과 "복사" | 한 화면을 OCR로 읽고 이유를 `note`에 적음(RapidOCR, 선택적 Gemini, 다음 Windows.Media.Ocr) |
 | 안드로이드 | adb로 읽은 화면 구조(UI 트리) | 스크린샷 OCR |
 
 Mac에서도 날짜 구분선은 글자로 받을 수 없어, 날짜가 필요할 때 그 줄만 캡처해 읽습니다. Gemini 키를 넣으면 로컬 OCR이 약하게 읽은 화면만 Gemini가 읽습니다. JSON의 `provider`가 어떤 방법으로 읽었는지 알려 줍니다(Mac 원문은 `kakaotalk-accessibility`, Windows 원문은 `kakaotalk-copy`).

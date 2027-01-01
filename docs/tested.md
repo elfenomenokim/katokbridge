@@ -8,7 +8,7 @@ Plain status, not hopes. "Tested" means we ran the release build against a real 
 |---|---|
 | macOS, Apple silicon (Mac mini M4), KakaoTalk 26.9.0 in Korean | Tested: read, send, save |
 | Windows 11 x64 laptop, KakaoTalk 26.10.0.5364 | Tested: read, send, save |
-| Windows 11 x64 desktop, KakaoTalk 26.11.0.5380 | Tested: read. Sending is enabled (same measured layout as 26.10); no live send recorded yet. Other KakaoTalk versions are **read-only** (no known send layout) |
+| Windows 11 x64 desktop, KakaoTalk 26.11.0.5380 | Tested: read. Sending is enabled (same measured layout as 26.10); no live send recorded yet. Other KakaoTalk versions are not tested, and there a closed room is not opened (no known window layout) |
 | Windows 10 x64 desktop, KakaoTalk 26.11.0.5380 in Korean, 100 % scale | Tested: read by copy, also covered and minimized; send into an open room |
 | Android tablet: Galaxy Tab S8 Ultra (portrait) | Tested: chats, read, send |
 | Android tablet: iPlay 60, KakaoTalk 26.11.1 | Tested: chats, save (landscape). Other commands: no result recorded here |

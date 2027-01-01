@@ -2,7 +2,7 @@
 
 [Back](https://github.com/elfenomenokim/katokbridge/blob/main/README.md) · [한국어](https://github.com/elfenomenokim/katokbridge/blob/main/docs/ko/install.md)
 
-Pick one. Releases are on the [latest release page](https://github.com/elfenomenokim/katokbridge/releases/latest); checksums for every file are in `SHA256SUMS.txt` there.
+Pick one. Releases are on the [latest release page](https://github.com/elfenomenokim/katokbridge/releases/latest); checksums are beside the release files.
 
 | You use | Install |
 |---|---|

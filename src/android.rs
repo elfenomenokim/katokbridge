@@ -259,7 +259,7 @@ impl Device {
             self.recovered.set(true);
             self.shell("input keyevent 3")?;
             self.shell("am force-stop com.kakao.talk")?;
-            self.shell("monkey -p com.kakao.talk -c android.intent.category.LAUNCHER 1")?;
+            self.shell("am start -n $(cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER com.kakao.talk | tail -n 1)")?;
             std::thread::sleep(Duration::from_secs(6));
             // The picker selection was discarded by the restart: do not use stale coordinates.
             ensure!(!self.picker_open.get(), "Android UI restarted before send; nothing was sent, retry from the beginning");
@@ -581,7 +581,7 @@ impl Device {
     fn prepare(&self) -> Result<()> {
         self.wake()?;
         if !self.focus().contains(PACKAGE) {
-            self.shell("monkey -p com.kakao.talk -c android.intent.category.LAUNCHER 1")?;
+            self.shell("am start -n $(cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER com.kakao.talk | tail -n 1)")?;
             std::thread::sleep(Duration::from_millis(2500));
         }
         Ok(())

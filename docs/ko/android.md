@@ -9,12 +9,11 @@
 ```console
 $ katokbridge setup
 $ katokbridge --android chats
-Sample
-Project team
-Family
+프로젝트 팀
+가족
 ...
 
-$ katokbridge --android read --chat "Sample"
+$ katokbridge --android read --chat "프로젝트 팀"
 오후 4:02 me: katokbridge 데모 준비 중
 오후 4:02 me: Hello from katokbridge!
 ...
@@ -23,8 +22,8 @@ $ katokbridge --android read --chat "Sample"
 3. 보내려면 설정에서 `send_enabled = true`로 바꾸고, `--dry-run`을 해 본 뒤, 먼저 **나와의 채팅**에 보내 보세요.
 
 ```console
-$ katokbridge --android send --self --chat "Sample" --text "Hello from katokbridge!"
-chat: Sample
+$ katokbridge --android send --self --chat "내 이름" --text "Hello from katokbridge!"
+chat: 내 이름
 text: Hello from katokbridge!
 route: kakao-picker
 appeared: true

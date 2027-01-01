@@ -3,7 +3,7 @@
 
 [처음으로](https://github.com/elfenomenokim/katokbridge/blob/main/README.ko.md) · [English](https://github.com/elfenomenokim/katokbridge/blob/main/docs/install.md)
 
-하나만 고르세요. 릴리스는 [최신 버전 페이지](https://github.com/elfenomenokim/katokbridge/releases/latest)에 있고, 모든 파일의 체크섬은 거기 `SHA256SUMS.txt`에 있습니다.
+하나만 고르세요. 릴리스는 [최신 버전 페이지](https://github.com/elfenomenokim/katokbridge/releases/latest)에 있고, 체크섬은 릴리스 파일 옆에 있습니다.
 
 | 쓰는 환경 | 설치 |
 |---|---|
